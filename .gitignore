@@ -1,0 +1,4 @@
+.pio/
+__pycache__/
+# has the WiFi name and password inside
+apps/deskdash.bin

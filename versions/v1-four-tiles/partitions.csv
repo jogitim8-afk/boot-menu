@@ -1,0 +1,8 @@
+# Name,   Type, SubType, Offset,   Size
+nvs,      data, nvs,     0x9000,   0x5000
+otadata,  data, ota,     0xe000,   0x2000
+menu,     app,  factory, 0x10000,  0xA0000
+deskdash, app,  ota_0,   0xB0000,  0x140000
+bootdash, app,  ota_1,   0x1F0000, 0xA0000
+slipup,   app,  ota_2,   0x290000, 0x80000
+card,     app,  ota_3,   0x310000, 0xF0000
