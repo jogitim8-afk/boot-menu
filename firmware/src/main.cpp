@@ -6,6 +6,7 @@
 #include <Arduino.h>
 #include <Preferences.h>
 #include <esp_ota_ops.h>
+#include <esp_system.h>
 
 #include "art.h"
 #include "cast_host.h"
@@ -21,6 +22,7 @@ constexpr int TOUCH_HITS = 4;  // about 40 ms
 extern const uint8_t ART[] asm("_binary_src_art_bin_start");  // one palette number per pixel, see art.h
 static Preferences store;
 static int chosen = 0;
+static bool calibrated = false;  // touch
 
 static void picture(int x, int y, int w, int h, uint32_t at) {
   uint16_t line[320];
@@ -94,6 +96,8 @@ static void handleTouch() {
   if (last < 0) return;
   int hits = 1;
   for (int misses = 0; misses < 3; delay(10)) {
+    // Something lying on the screen must not lock out BOOT or the computer.
+    if (digitalRead(PIN_BOOT) == LOW || Serial.available()) return;
     int now = touched();
     if (now < 0) { misses++; continue; }
     misses = 0;
@@ -138,6 +142,11 @@ static void handleSerial() {
   if (alone && n >= 0 && n < COUNT) { choose(n); open(); }
 }
 
+static void sayReady() {
+  Serial.printf("menu ready, chosen %s, touch %s, reset %d, cast 1\n", TILES[chosen].name,
+                calibrated ? "calibrated" : "not calibrated", (int)esp_reset_reason());  // 3 = by itself, 4-7 = crash, 9 = low power
+}
+
 void setup() {
   Serial.begin(115200);
   pinMode(PIN_BOOT, INPUT_PULLUP);
@@ -145,7 +154,7 @@ void setup() {
   lcd.setRotation(DD_ROTATION);
   Preferences touch;  // the touch calibration made in DeskDash
   uint16_t cal[8];
-  bool calibrated = touch.begin("touch", true) && touch.getBytesLength("cal") == sizeof cal;
+  calibrated = touch.begin("touch", true) && touch.getBytesLength("cal") == sizeof cal;
   if (calibrated) {
     touch.getBytes("cal", cal, sizeof cal);
     lcd.setTouchCalibrate(cal);
@@ -157,10 +166,15 @@ void setup() {
   picture(0, HINT_Y, 320, HINT_H, HINT_AT);
   for (int i = 0; i < COUNT; i++) drawTile(i, i == chosen);
   lcd.setBrightness(BRIGHTNESS);
-  Serial.printf("menu ready, chosen %s, touch %s, cast 1\n", TILES[chosen].name, calibrated ? "calibrated" : "not calibrated");
+  sayReady();
 }
 
 void loop() {
+  static uint32_t said = millis();
+  if (esp_reset_reason() > ESP_RST_SW && millis() < 10000 && millis() - said >= 1000) {
+    said = millis();
+    sayReady();  // after a crash the computer may still listen at Desk TV's speed
+  }
   handleTouch();
   handleButton();
   if (Serial.available()) handleSerial();

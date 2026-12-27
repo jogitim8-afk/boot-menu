@@ -95,13 +95,30 @@ int main() {
     expect(packet(IMAGE, 1, r) + good, "bad 1 rect;ok 2;");
   expect(packet(IMAGE, 1, image(319, 239, 1, 1)), "ok 1;");
 
-  // A cut-off packet: abort() (the board's timeout) and the next one is read.
+  // Silence in the middle of something: gap() says once what is damaged, and the next one is read.
+  auto gapped = [&](Parser& parser) {
+    uint8_t about = 0;
+    return parser.gap(about) ? "bad " + std::to_string(about) + " " + parser.reason + ";" : std::string();
+  };
   {
+    Parser parser(crc);  // cut in the picture, the rest arrives late: one report, not two
+    assert(run(parser, Bytes(good.begin(), good.begin() + 100), 0).empty() && gapped(parser) == "bad 2 timeout;");
+    run(parser, Bytes(good.begin() + 100, good.end()), 0);
+    assert(gapped(parser).empty() && gapped(parser).empty() && run(parser, ping, 0) == "ok 9;");
+    run(parser, Bytes(ping.begin() + 1, ping.end()), 0);
+    assert(gapped(parser) == "bad 10 sync;");
+  }
+  for (int cut = 1; cut < 12; cut++) {  // cut in the header, after every byte
     Parser parser(crc);
-    Bytes half(good.begin(), good.begin() + 100);
-    assert(run(parser, half, 0).empty() && parser.midPacket());
-    parser.abort();
-    assert(!parser.midPacket() && run(parser, ping, 0) == "ok 9;");
+    assert(run(parser, good, 0) == "ok 2;");
+    run(parser, Bytes(ping.begin(), ping.begin() + cut), 0);
+    assert(gapped(parser) == (cut < 4 ? "bad 3 sync;" : "bad 9 timeout;"));
+    assert(run(parser, ping, 0) == "ok 9;" && gapped(parser).empty());
+  }
+  {
+    Parser parser(crc);  // a packet that lost its "D"
+    run(parser, Bytes(ping.begin() + 1, ping.end()), 0);
+    assert(gapped(parser) == "bad 1 sync;" && gapped(parser).empty());
   }
 
   // Noise, and packets with random damage: whatever comes, no crash and it recovers.
@@ -112,7 +129,7 @@ int main() {
     for (int i = rand() % 8; i >= 0; i--) s[rand() % (i % 2 ? 12 : s.size())] = rand();
     for (int i = rand() % 50; i > 0; i--) s.insert(s.begin(), rand() % 3 ? rand() : 'D');
     run(parser, s, 0);
-    parser.abort();
+    gapped(parser);
     assert(run(parser, ping, 0) == "ok 9;");
   }
 

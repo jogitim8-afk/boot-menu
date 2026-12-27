@@ -49,11 +49,27 @@ class Parser {
   uint32_t length = 0;
   const uint8_t* payload = nullptr;
   const char* reason = "";
+  uint32_t skipped = 0;  // bytes thrown away while looking for "DC"
 
   // Room for MAX_PAYLOAD bytes. After a good IMAGE it belongs to the caller again.
   void giveBuffer(uint8_t* buffer) { buffer_ = buffer; }
-  bool midPacket() const { return have_ >= 4; }  // far enough to know seq
-  void abort() { have_ = got_ = 0; }
+
+  // Call when no bytes have come for a while: forgets what is unfinished. True if the sender has to
+  // hear about it: packet `about` is damaged, see `reason`.
+  bool gap(uint8_t& about) {
+    bool cut = have_ >= 4, lost = have_ || skipped;  // four bytes are enough to know its number
+    about = cut ? head_[3] : seq + 1;
+    abort();
+    skipped = 0;
+    if (cut) {
+      reason = "timeout";
+      return rest_ = true;
+    }
+    if (!lost) return false;
+    if (rest_) return rest_ = false;  // only the end of the packet reported before
+    reason = "sync";
+    return true;
+  }
 
   // Takes bytes up to the next event and returns how many it used.
   size_t feed(const uint8_t* data, size_t n, Event& event) {
@@ -62,8 +78,8 @@ class Parser {
     while (used < n) {
       if (have_ < HEADER) {
         uint8_t c = data[used++];
-        if (have_ == 0) { have_ = c == 'D'; continue; }
-        if (have_ == 1) { have_ = c == 'C' ? 2 : c == 'D'; continue; }
+        if (have_ == 0) { have_ = c == 'D'; skipped += !have_; continue; }
+        if (have_ == 1) { have_ = c == 'C' ? 2 : c == 'D'; skipped += have_ ? 0 : 2; continue; }
         head_[have_++] = c;
         if (have_ < HEADER) continue;
         type = head_[2];
@@ -96,6 +112,9 @@ class Parser {
   uint8_t* buffer_ = nullptr;
   int have_ = 0;       // header bytes so far
   uint32_t got_ = 0;   // payload bytes so far
+  bool rest_ = false;  // the end of a packet that was given up may still come
+
+  void abort() { have_ = got_ = 0; }
 
   uint32_t u32(int i) const {
     return head_[i] | head_[i + 1] << 8 | head_[i + 2] << 16 | (uint32_t)head_[i + 3] << 24;
@@ -115,6 +134,7 @@ class Parser {
       buffer_ = nullptr;
     }
     event = Event::PACKET;
+    rest_ = false;
     abort();
     return used;
   }

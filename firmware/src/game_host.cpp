@@ -42,16 +42,17 @@ Preferences store;
   for (;;) { Serial.println(why); delay(1000); }
 }
 
-// A resistive screen flickers, so letting go counts only after two misses in a row.
+// A resistive screen flickers, so pressing and letting go each need two readings in a row.
 // getTouchRaw() hands the bus to the touch chip and takes it back, so DMA must be finished.
 void sampleTouch() {
-  static int misses = 0;
+  static int hits = 0, misses = 0;
   lgfx::touch_point_t point;
   if (lcd.getTouchRaw(&point)) {
     misses = 0;
-    finger = true;
-  } else if (finger && ++misses >= 2) {
-    finger = false;
+    if (++hits >= 2) finger = true;
+  } else {
+    hits = 0;
+    if (finger && ++misses >= 2) finger = false;
   }
 }
 

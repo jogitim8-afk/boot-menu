@@ -2,7 +2,7 @@
 --only menu writes just the menu (Sling is part of it) and leaves the other programs alone.
 Saved data (WiFi, scores, touch calibration) is kept. Stop deskdash-agent first.
 The Desk TV service (desktv) holds the port too: it is stopped for the writing and started again."""
-import csv, pathlib, subprocess, sys
+import csv, pathlib, struct, subprocess, sys
 R = pathlib.Path(__file__).resolve().parent.parent
 HOME = pathlib.Path.home()
 args = [a for a in sys.argv[1:] if a != "--check"]
@@ -24,15 +24,19 @@ def app(path):                                  # the program without the empty 
 out = R / "firmware/.pio/flash"; out.mkdir(parents=True, exist_ok=True)
 (out / "otadata.bin").write_bytes(b"\xff" * 0x2000)   # empty = start with the menu
 write = ["0x8000", str(BUILD / "partitions.bin"), "0xe000", str(out / "otadata.bin")]
-for row in csv.reader(l for l in open(R / "firmware/partitions.csv") if not l.startswith("#")):
-    name, kind, _, start, size = (c.strip() for c in row[:5])
-    if kind != "app": continue
+slots = [[c.strip() for c in row[:5]] for row in csv.reader(l for l in open(R / "firmware/partitions.csv") if not l.startswith("#"))]
+built = (BUILD / "partitions.bin").read_bytes()       # the table that is written must be the one in the csv
+built = [built[i:i + 32] for i in range(0, len(built), 32) if built[i:i + 2] == b"\xaaP"]
+assert [(e[12:28].rstrip(b"\0").decode(), *struct.unpack("<II", e[4:12])) for e in built] == \
+    [(n, int(start, 16), int(size, 16)) for n, _, _, start, size in slots], "partitions.csv has changed: build the menu first"
+for name, kind, _, start, size in slots:
+    if kind != "app" or (only and name != "menu"): continue
     d = app(FILES[name]); room = int(size, 16) - len(d)
     print(f"{name:9} {len(d) // 1024:5} KB, {room // 1024} KB free"); assert room >= 0, f"{name} does not fit"
     f = out / f"{name}.bin"; f.write_bytes(d); write += [start, str(f)]
     r = subprocess.run([PY, TOOL, "--chip", "esp32", "image_info", "--version", "1", f], capture_output=True, text=True)
     assert "(valid)" in r.stdout and "invalid" not in r.stdout, f"{name}: bad checksum\n{r.stdout}"
-if only: write = ["0xe000", str(out / "otadata.bin"), "0x10000", str(out / "menu.bin")]
+if only: write = write[2:]                             # without the table of slots
 if "--check" not in sys.argv:
     def service(*what): return subprocess.run(["systemctl", "--user", *what, "desktv"], capture_output=True, text=True)
     was_on = service("is-active").stdout.strip() in ("active", "activating", "reloading")
