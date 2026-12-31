@@ -14,3 +14,7 @@ Touch a tile, or use BOOT: tap = next, hold = open. RESET always comes back to t
 - The name card comes from `~/namecard` (`pio run -d firmware -e menu`)
 
 Build: `pio run -d firmware`. Put it on the board: `~/namecard/switch.sh menu`.
+
+## License
+
+MIT, see `LICENSE`. The Outfit font (`art/outfit.ttf`) has its own license, the SIL Open Font License: `art/outfit-OFL.txt`.
