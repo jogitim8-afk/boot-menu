@@ -9,7 +9,9 @@ namespace cast {
 
 constexpr int SCREEN_W = 320, SCREEN_H = 240;
 constexpr uint32_t MAX_JPEG = 30000, MAX_PAYLOAD = 8 + MAX_JPEG;  // the 8 are x, y, w, h
-enum Type : uint8_t { PING = 1, IMAGE, LIGHT, EXIT };
+enum Type : uint8_t { PING = 1, IMAGE, LIGHT, EXIT, CREATE, DATA, FINISH, PLAY, LIST };
+// Whose contents go into a buffer from giveBuffer().
+inline bool isLarge(uint8_t type) { return type == IMAGE || type >= CREATE; }
 
 // The text after '@' in a command line, without the newline: "cast <baud>".
 // Returns false if it is no cast command; baud is 0 if the speed is refused.
@@ -35,7 +37,7 @@ inline Rect rectOf(const uint8_t* p) {
 
 enum class Event {
   NONE,         // all bytes used, nothing to report
-  NEED_BUFFER,  // a picture follows: call giveBuffer(), then go on feeding
+  NEED_BUFFER,  // a picture or part of a film follows: call giveBuffer(), then go on feeding
   PACKET,       // a good packet: type, seq, length, payload
   BAD,          // a damaged one: seq, reason; the next "DC" is looked for
 };
@@ -51,7 +53,7 @@ class Parser {
   const char* reason = "";
   uint32_t skipped = 0;  // bytes thrown away while looking for "DC"
 
-  // Room for MAX_PAYLOAD bytes. After a good IMAGE it belongs to the caller again.
+  // Room for MAX_PAYLOAD bytes. After a good packet of a large type it belongs to the caller again.
   void giveBuffer(uint8_t* buffer) { buffer_ = buffer; }
 
   // Call when no bytes have come for a while: forgets what is unfinished. True if the sender has to
@@ -86,12 +88,13 @@ class Parser {
         seq = head_[3];
         length = u32(4);
         got_ = 0;
-        if (type < PING || type > EXIT) return bad("type", used, event);
-        if (type == IMAGE ? length <= 8 || length > MAX_PAYLOAD : length != (type == LIGHT ? 1u : 0u))
+        if (type < PING || type > LIST) return bad("type", used, event);
+        uint32_t least = type == IMAGE ? 9 : isLarge(type) || type == LIGHT, most = isLarge(type) ? MAX_PAYLOAD : least;
+        if (length < least || length > most)
           return bad("length", used, event);
         if (!length) return finish(used, event);
       } else {
-        uint8_t* to = type == IMAGE ? buffer_ : &light_;
+        uint8_t* to = isLarge(type) ? buffer_ : &light_;
         if (!to) break;
         size_t take = n - used < length - got_ ? n - used : length - got_;
         memcpy(to + got_, data + used, take);
@@ -100,7 +103,7 @@ class Parser {
         if (got_ == length) return finish(used, event);
       }
     }
-    if (have_ == HEADER && type == IMAGE && !buffer_) event = Event::NEED_BUFFER;
+    if (have_ == HEADER && isLarge(type) && !buffer_) event = Event::NEED_BUFFER;
     return used;
   }
 
@@ -126,13 +129,13 @@ class Parser {
     return used;
   }
   size_t finish(size_t used, Event& event) {
-    payload = type == IMAGE ? buffer_ : &light_;
+    payload = isLarge(type) ? buffer_ : &light_;
     if (crc_(payload, length) != u32(8)) return bad("crc", used, event);
     if (type == IMAGE) {
       Rect r = rectOf(payload);
       if (!r.w || !r.h || r.x + r.w > SCREEN_W || r.y + r.h > SCREEN_H) return bad("rect", used, event);
-      buffer_ = nullptr;
     }
+    if (isLarge(type)) buffer_ = nullptr;
     event = Event::PACKET;
     rest_ = false;
     abort();

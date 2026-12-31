@@ -5,5 +5,5 @@
 #define DD_ROTATION      1         // 1 or 3: flip if upside down
 #define DD_PANEL_INVERT  true
 #define DD_PANEL_BGR     false
-#define DD_SPI_FREQ      40000000
+#define DD_SPI_FREQ      80000000  // read back from this panel without a wrong pixel; at 40 MHz a picture takes 31 ms
 #define DD_TOUCH_OWN_BUS 0

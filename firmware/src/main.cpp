@@ -18,11 +18,13 @@ LGFX lcd;
 
 constexpr uint32_t HOLD_MS = 600, BAR_FROM_MS = 150, TAP_MS = 20;
 constexpr int TOUCH_HITS = 4;  // about 40 ms
+constexpr uint32_t ALONE_MS = 10000;
 
 extern const uint8_t ART[] asm("_binary_src_art_bin_start");  // one palette number per pixel, see art.h
 static Preferences store;
 static int chosen = 0;
 static bool calibrated = false;  // touch
+static bool untouched = true;    // since the power came on
 
 static void picture(int x, int y, int w, int h, uint32_t at) {
   uint16_t line[320];
@@ -104,11 +106,13 @@ static void handleTouch() {
     last = now;
     if (++hits >= TOUCH_HITS && now < COUNT) choose(now);
   }
+  if (hits >= TOUCH_HITS) untouched = false;
   if (hits >= TOUCH_HITS && last < COUNT) open();
 }
 
 static void handleButton() {
   if (digitalRead(PIN_BOOT) == HIGH) return;
+  untouched = false;
   uint32_t start = millis(), held = 0;
   while (digitalRead(PIN_BOOT) == LOW) {
     held = millis() - start;
@@ -178,5 +182,7 @@ void loop() {
   handleTouch();
   handleButton();
   if (Serial.available()) handleSerial();
+  // On a charger nobody opens a tile: if Desk TV was the last one, it comes back by itself.
+  if (untouched && chosen == DESKTV && esp_reset_reason() == ESP_RST_POWERON && millis() > ALONE_MS) open();
   delay(5);
 }

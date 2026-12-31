@@ -95,6 +95,12 @@ int main() {
     expect(packet(IMAGE, 1, r) + good, "bad 1 rect;ok 2;");
   expect(packet(IMAGE, 1, image(319, 239, 1, 1)), "ok 1;");
 
+  for (uint8_t type : {CREATE, DATA, FINISH, PLAY, LIST}) {  // for films: the same buffers as pictures
+    expect(packet(type, 5, Bytes(20, 'a')) + good + ping, "ok 5;ok 2;ok 9;");
+    expect(packet(type, 5, Bytes(MAX_PAYLOAD, 1)) + ping, "ok 5;ok 9;");
+    expect(packet(type, 5) + ping, "bad 5 length;ok 9;");
+  }
+
   // Silence in the middle of something: gap() says once what is damaged, and the next one is read.
   auto gapped = [&](Parser& parser) {
     uint8_t about = 0;
